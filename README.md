@@ -5,62 +5,82 @@
 [![Platform: Arduino Uno](https://img.shields.io/badge/Platform-Arduino%20Uno%20(Verified)-blue.svg)](receivers/arduino-uno/)
 [![Python: 3.8+](https://img.shields.io/badge/Python-3.8%2B-brightgreen.svg)](pc/)
 
-> **A hardware-validated embedded acoustic/electrical data modem that repurposes low-cost True Wireless Stereo (TWS) Bluetooth earbuds into wireless data front-ends for microcontrollers without native Bluetooth.**
+> **The project uses a TWS earbud as a Bluetooth A2DP front-end so that a low-cost MCU without native Bluetooth can receive wireless data through its analog audio output.**
 
 ---
 
-## 1. Overview & Core Concept
+## 1. Major Milestone: Non-Bluetooth Arduino Uno Validation
 
-Standard microcontrollers (such as the ATmega328P or sub-$0.15 RISC-V chips) lack native Bluetooth or Wi-Fi connectivity. Adding dedicated wireless silicon increases BOM cost, board complexity, and regulatory overhead.
-
-**TWS-A2DP-Modem** takes a radically different approach:
-- A standard consumer Bluetooth TWS earbud (e.g., realme Buds, generic JL-chipset earbuds) acts as a **plug-and-play wireless A2DP receiver**.
-- The PC or Smartphone transmits data as an **inaudible or sparse audio signal** over the standard Bluetooth A2DP audio profile.
-- The earbud's analog speaker driver output is directly wired to the ADC of a host microcontroller through a simple passive resistor network.
-- The microcontroller samples the signal, runs a real-time **Goertzel discrete Fourier transform**, extracts ternary symbols, and decodes packet payloads with **CRC-8 integrity verification**.
+**The concept has been experimentally validated on a completely non-Bluetooth Arduino Uno (8-bit AVR ATmega328P @ 16 MHz).**
 
 ```
-+------------------+         Bluetooth A2DP         +--------------------+
-|  PC / Smartphone | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~> |   TWS Earbud DAC   |
-| (Python / Audio) |        (SBC/AAC Stream)        |  (realme / Generic)|
-+------------------+                                +---------+----------+
-                                                              | Analog SPK1
-                                                              | (10kΩ Pulldown)
-                                                              v
-+------------------------------------------------------------------------+
-|                      Target Microcontroller (ADC)                      |
-|                                                                        |
-|  [ Reference Engineering Platform ]   [ Verified Non-Bluetooth MCU ]   |
-|         ESP32 Dev Module                      Arduino Uno (AVR)        |
-|     (Dual-Core 240MHz, 32-bit)              (ATmega328P @ 16MHz)       |
-|                                                                        |
-|                   [ Future Ultra-Low-Cost Target ]                     |
-|                         CH32V003 (RISC-V @ 48MHz)                      |
-+------------------------------------------------------------------------+
+Phone / PC Host
+       |  Bluetooth A2DP (SBC/AAC Audio Stream)
+       v
+  TWS Earbud (realme Buds)
+       |  Analog SPK1 (Speaker Output)
+       v
+  MCU ADC (Arduino Uno Pin A0)
+       |
+       v  3-FSK Demodulator (Goertzel Algorithm @ 700 / 1100 / 1700 Hz)
+       |  Symbol Synchronization (180 ms Tone / 140 ms Gap)
+       v
+  Packet Framing & CRC-8 Verification
+       |
+       v
+  Reconstructed Payload String (HELLO, PING, STATUS?, RELAY=1)
 ```
 
----
+The ESP32 was used as the initial engineering/reference platform because it provides convenient ADC access and processing headroom for DSP development. The goal is not to replace the ESP32's own Bluetooth capability, but to investigate whether the TWS can serve as a reusable Bluetooth front-end for non-Bluetooth MCUs.
 
-## 2. Platform Roles: Reference vs. Non-Bluetooth Validation
-
-It is crucial to clarify the architectural purpose of each supported hardware platform:
-
-- **ESP32 (Reference Platform)**:
-  Used during initial engineering research for rapid prototyping, continuous UART streaming, high-resolution timer instrumentation, and channel characterization.
-- **Arduino Uno (Verified Non-Bluetooth Implementation)**:
-  **The primary objective of this project is not to add Bluetooth to an ESP32, but to provide a wireless Bluetooth A2DP front-end for microcontrollers that do not have native Bluetooth.** The Arduino Uno validation proves that the 3-FSK Goertzel algorithm and packet framing run deterministically on resource-constrained 8-bit MCUs with minimal RAM and flash requirements.
-- **Target Applicability**:
-  The architecture is validated across 32-bit and 8-bit architectures, enabling wireless control for **many low-cost ADC-equipped MCUs with sufficient processing capability**.
+**The Arduino Uno validation proves the concept is not ESP32-specific.**
 
 ---
 
-## 3. Physical Layer (PHY) Specification
+## 2. Hardware Validation & Bench Setups
+
+The modem has been verified across two distinct physical receiver hardware setups:
+
+| Arduino Uno Receiver Validation (Non-Bluetooth Target) | ESP32 Reference Receiver (Engineering Platform) |
+| :---: | :---: |
+| <img src="docs/images/arduino_uno_setup.jpg" alt="Arduino Uno receiver validation" width="400" /> | <img src="docs/images/esp32_reference_setup.jpg" alt="ESP32 reference receiver" width="400" /> |
+| **Arduino Uno receiver validation**: Repurposed TWS earbud speaker output (SPK1) connected directly to Arduino Uno pin A0 via a 10kΩ pulldown resistor, earbud GND connected to Arduino GND, SPK2 left floating. Demonstrates deterministic 3-FSK packet demodulation on an 8-bit MCU without native wireless hardware. | **ESP32 reference receiver**: Initial development bench setup using an ESP32 Dev Module (GPIO 34) and breadboarded TWS earbud driver used for initial mathematical characterization, sampling sweeps, and baseline protocol formulation. |
+
+---
+
+## 3. Validated Receivers
+
+The project distinguishes between reference development, verified production ports, and future hardware investigations:
+
+1. **ESP32 — Reference Receiver**
+   - **Role**: Initial engineering and characterization platform.
+   - **Hardware**: 32-bit Xtensa Dual-Core @ 240 MHz, ADC1_CH6 (GPIO 34).
+   - **Sampling Rate**: $pprox 5,814	ext{ Hz}$ (paced free-running ADC loop).
+   - **Firmware**: PlatformIO C++ implementation in [`firmware/`](firmware/).
+   - **Status**: **Verified** (sustained $>95\%$ PER benchmarked).
+
+2. **Arduino Uno — Non-Bluetooth Receiver (Verified)**
+   - **Role**: Proof of non-Bluetooth MCU compatibility on legacy 8-bit silicon.
+   - **Hardware**: 8-bit Microchip ATmega328P @ 16 MHz, 10-bit ADC (Pin A0).
+   - **Sampling Rate**: $pprox 9,614	ext{ Hz}$ (deterministic ADC loop).
+   - **Resource Footprint**: ~5,500 bytes Flash (17%), ~586 bytes SRAM (28%), 0 heap allocations.
+   - **Packet Results**: **4/4 packets verified (100% success rate, 0 missed packets, 0 CRC errors, 0 false triggers)** for `HELLO`, `PING`, `STATUS?`, and `RELAY=1`.
+   - **Firmware**: Clean standalone sketches in [`receivers/arduino-uno/`](receivers/arduino-uno/).
+   - **Status**: **Verified** (documented in [docs/arduino_uno_validation.md](docs/arduino_uno_validation.md)).
+
+3. **Next Target: CH32V003**
+   - **Role**: Ultra-low-cost sub-$0.15 RISC-V deployment target (32-bit QingKe V2C core @ 48 MHz, 2 KB SRAM, 16 KB Flash).
+   - **Status**: **PLANNED / NOT YET VERIFIED**. (The Arduino Uno result establishes feasibility for resource-constrained architectures, but CH32V003 hardware execution has not yet been conducted).
+
+---
+
+## 4. Physical Layer (PHY) Specification
 
 To overcome severe non-linear distortion, codec compression artifacts, and acoustic filtering present in cheap earbud amplifiers, the modem utilizes **Ternary Frequency-Shift Keying (3-FSK)**:
 
-| Symbol | Carrier Frequency | Rationale & Harmonic Relationship |
+| Symbol | Carrier Frequency | Harmonic Relationship & Rationale |
 | :---: | :---: | :--- |
-| **0** | **700 Hz** | Base frequency; well above earbud bass high-pass roll-off. |
+| **0** | **700 Hz** | Base frequency; comfortably above earbud high-pass bass roll-off. |
 | **1** | **1100 Hz** | Non-harmonic ($1.57 	imes f_0$); immune to 2nd/3rd harmonics. |
 | **2** | **1700 Hz** | Non-harmonic ($2.43 	imes f_0$); Preamble Sync, Carrier, End Marker. |
 
@@ -73,9 +93,9 @@ To overcome severe non-linear distortion, codec compression artifacts, and acous
 
 ---
 
-## 4. Data-Link Layer (Packet Framing)
+## 5. Data-Link Layer (Packet Framing)
 
-All transmissions use robust structured framing with hardware CRC validation:
+All transmissions use structured framing with hardware CRC validation:
 
 ```
 +------------------+------------+--------------------+------------+------------+
@@ -89,28 +109,8 @@ All transmissions use robust structured framing with hardware CRC validation:
 1. **Preamble Sync**: Fixed sequence `[2, 0, 1, 0, 1, 2]` locks symbol clock and establishes frame boundaries.
 2. **Length Field**: Unsigned 1-byte payload length ($1 \le L \le 32$ bytes).
 3. **Payload**: Arbitrary ASCII command strings (`HELLO`, `PING`, `STATUS?`, `RELAY=1`) or binary buffers.
-4. **CRC-8 Integrity**: CRC-8-CCITT (polynomial `0x07`, init `0x00`) detects any bit/symbol corruption.
+4. **CRC-8 Integrity**: CRC-8-CCITT (polynomial `0x07`, init `0x00`) detects bit or symbol corruption.
 5. **End Marker**: Single Symbol 2 burst confirming clean frame termination.
-
----
-
-## 5. Non-Bluetooth MCU Validation (Arduino Uno)
-
-> [!IMPORTANT]
-> **Arduino Uno validation proves the concept is not ESP32-specific.**
-
-The full packet modem has been demonstrated and verified on a completely non-Bluetooth **Arduino Uno (ATmega328P @ 16 MHz)** on pin `A0`.
-
-### Measured Arduino Uno Performance
-- **Sustained Sampling Rate ($F_s$)**: Measured at **`9,614 Hz`** (deterministic $104\,\mu	ext{s}$ ADC loop).
-- **Signal-to-Noise Ratio**: Idle floor $V_{pp} \le 2$ counts ($< 10	ext{ mV}$) vs. active tone $V_{pp} pprox 129$ counts ($pprox 630	ext{ mV}$ pk-pk).
-- **Memory Footprint**:
-  - **Flash Memory**: `5,500 bytes` (**17.0%** of 32 KB)
-  - **SRAM**: `586 bytes` (**28.6%** of 2 KB)
-  - **Heap Allocation**: `0 bytes` (100% deterministic static buffers)
-- **Integration Test Suite**: **`4 / 4` test packets validated (100% success, 0 missed packets, 0 CRC failures, 0 false triggers)** for `HELLO`, `PING`, `STATUS?`, and `RELAY=1`.
-
-*(See detailed validation logs and charts in [docs/arduino_uno_validation.md](docs/arduino_uno_validation.md) and sketch source in [receivers/arduino-uno/](receivers/arduino-uno/)).*
 
 ---
 
@@ -128,13 +128,25 @@ The full packet modem has been demonstrated and verified on a completely non-Blu
 ```
 
 > [!CAUTION]
-> **Bridge-Tied Load (BTL) Warning**: Earbud speaker drivers use differential H-bridge amplifiers. **SPK2 is an active output, NOT ground.** Connecting SPK2 to MCU GND will short the earbud output stage. Always connect earbud **GND** to MCU GND and leave SPK2 floating.
+> **Bridge-Tied Load (BTL) Warning**: Earbud speaker drivers use differential H-bridge amplifiers. **SPK2 is an active output, NOT ground.** Connecting SPK2 to MCU GND will create a short circuit across the low-side output driver. Always connect earbud **GND** to MCU GND and leave SPK2 floating.
 
-*(See full schematic details in [docs/hardware_schematic.md](docs/hardware_schematic.md)).*
+*(See full schematic and wiring details in [docs/hardware_schematic.md](docs/hardware_schematic.md)).*
 
 ---
 
-## 7. Repository Structure
+## 7. Scope & Defensible Claims
+
+To ensure rigorous engineering integrity, the boundaries of this project are clearly defined:
+
+- **Target Capability**: This system is demonstrated to work on **many low-cost ADC-equipped MCUs with sufficient processing capability** (such as the 8-bit AVR ATmega328P and 32-bit Xtensa ESP32). It does not claim that *every* microcontroller will work out of the box.
+- **TWS Hardware Variations**: Earbuds differ in dynamic driver impedance, amplifier frequency response, and firmware AGC behavior. The tested frequencies ($700 - 1700	ext{ Hz}$) fall within the speech band of most consumer drivers, but performance may vary across models.
+- **Cost Trade-Off**: This project investigates repurposing ubiquitous, discarded consumer electronics as a hardware reuse experiment; it does not claim a repurposed earbud is cheaper than mass-manufactured dedicated BLE modules for commercial production.
+- **Protocol Profile**: Operates strictly as a one-way acoustic/electrical data channel over standard Bluetooth A2DP audio profiles. It does not provide bidirectional communication or Bluetooth Serial Port Profile (SPP) emulation.
+- **Empirical Nature**: Validation on the Arduino Uno demonstrates portability beyond the ESP32 reference platform, but does not imply universal reliability across all acoustic or noisy electrical environments.
+
+---
+
+## 8. Repository Structure
 
 ```
 TWS-A2DP-Modem/
@@ -146,7 +158,7 @@ TWS-A2DP-Modem/
 │   │   └── packet.h                # Frame structures & trit codecs
 │   └── src/
 │       └── main.cpp                # Reference ESP32 demodulator & dispatcher
-├── receivers/                      # Microcontroller receiver ports
+├── receivers/                      # Microcontroller receiver implementations
 │   └── arduino-uno/                # Verified 8-bit AVR Arduino Uno implementation
 │       ├── README.md               # Uno wiring & benchmark summary
 │       ├── tone_detector/          # Step 1: Raw 3-tone ADC benchmark sketch
@@ -160,6 +172,9 @@ TWS-A2DP-Modem/
 │   ├── modem_rx_monitor.py         # Serial monitor & live PER calculator
 │   └── verify_suite.py             # Automated DSP simulation & verification suite
 ├── docs/                           # In-depth technical documentation
+│   ├── images/                     # Bench setup photographs
+│   │   ├── arduino_uno_setup.jpg   # Photo of Arduino Uno validation setup
+│   │   └── esp32_reference_setup.jpg # Photo of ESP32 reference bench setup
 │   ├── hardware_schematic.md       # Wiring diagrams & BTL protection notes
 │   ├── protocol_spec.md            # Physical & Data-Link specification
 │   ├── channel_analysis.md         # SBC/AAC codec & analog channel behavior
@@ -177,7 +192,7 @@ TWS-A2DP-Modem/
 
 ---
 
-## 8. Quick Start Guide
+## 9. Quick Start Guide
 
 ### Step 1: Install Python Host Dependencies
 ```bash
@@ -215,30 +230,30 @@ python modem_tx.py "HELLO" -d <DEVICE_INDEX>
 
 ---
 
-## 9. Platform Comparison Matrix
+## 10. Platform Comparison Matrix
 
-| Feature | ESP32 Reference Receiver | Arduino Uno Receiver | Future Target (CH32V003) |
+| Feature | ESP32 Reference Platform | Arduino Uno Receiver | Future Target (CH32V003) |
 | :--- | :--- | :--- | :--- |
 | **Architecture** | 32-bit Xtensa Dual-Core @ 240 MHz | **8-bit AVR ATmega328P @ 16 MHz** | 32-bit RISC-V @ 48 MHz |
 | **Native Wireless** | Wi-Fi / Bluetooth onboard | **None (Non-Bluetooth)** | **None (Non-Bluetooth)** |
-| **Target Role** | Engineering Characterization | **Verified Production Receiver** | Ultra-Low-Cost Deployment |
-| **Sampling Rate ($F_s$)**| $pprox 5,814	ext{ Hz}$ (paced) | **$pprox 9,614	ext{ Hz}$ (free-running)** | $pprox 10,000	ext{ Hz}$ (timer ADC) |
+| **Target Role** | Engineering Characterization | **Verified Non-Bluetooth Port** | Ultra-Low-Cost Deployment |
+| **Sampling Rate ($F_s$)**| $pprox 5,814	ext{ Hz}$ (paced) | **$pprox 9,614	ext{ Hz}$ (deterministic)** | $pprox 10,000	ext{ Hz}$ (timer ADC) |
 | **Flash Consumption** | 275 KB (21%) | **5.5 KB (17%)** | $< 8	ext{ KB}$ |
 | **SRAM Consumption** | 22.7 KB (6.9%) | **586 bytes (28.6%)** | $< 1	ext{ KB}$ |
-| **Packet Validation** | >95% sustained PER | **100% (4/4 test suite)** | Planned |
+| **Packet Validation** | >95% sustained PER | **100% (4/4 test suite)** | **Planned / Unverified** |
 
 ---
 
-## 10. Future Work & Roadmap
+## 11. Future Work & Roadmap
 
 - [x] **Reference Demodulator (ESP32)**: Complete 3-FSK Goertzel receiver with CRC-8 validation.
 - [x] **Non-Bluetooth MCU Validation (Arduino Uno)**: Verified 8-bit AVR port with 100% packet decoding.
-- [ ] **Ultra-Low-Cost MCU Port (CH32V003)**: Porting fixed-point Goertzel demodulator to sub-$0.15 RISC-V silicon.
+- [ ] **Ultra-Low-Cost MCU Port (CH32V003)**: Porting fixed-point Goertzel demodulator to sub-$0.15 RISC-V silicon (*Planned - Not yet verified*).
 - [ ] **Web Audio Transmitter**: Browser-based HTML5/WebAudio interface for transmitting commands directly from mobile browsers without installing software.
 - [ ] **Adaptive Channel Estimation**: Dynamic symbol rate scaling based on measured SNR.
 
 ---
 
-## 11. License
+## 12. License
 
 This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
