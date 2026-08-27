@@ -1,79 +1,79 @@
-# Hardware Architecture & Wiring Guide
+# Hardware Schematic & Wiring Guide
 
-This document describes the electrical interface between a repurposed Bluetooth TWS (True Wireless Stereo) earbud audio output and a microcontroller ADC (Analog-to-Digital Converter).
+This document describes the physical interface between the repurposed TWS earbud and the target microcontroller (ESP32 reference receiver and Arduino Uno non-Bluetooth receiver).
 
 ---
 
-## 1. Electrical Overview & Precautions
+## 1. Overall System Wiring Diagram
 
 ```
-                     ┌──────────────────────────────────────────────┐
-                     │           Repurposed TWS Earbud              │
-                     │                                              │
-                     │  [ Bluetooth SoC ] ──> [ Class-D / AB Amp ]  │
-                     │                                 │    │       │
-                     └─────────────────────────────────┼────┼───────┘
-                                                       │    │
-                                            SPK1 (+) ──┘    └─── SPK2 (-) [DO NOT CONNECT TO GND!]
-                                               │
-                                               │ (Audio AC + DC Bias)
-                                               ▼
-                                            ┌─────┐
-                                            │ 10k │ R1 (Top)
-                                            └─────┘
-                                               │
-                                               ├───────────────► MCU ADC Pin (e.g. ESP32 GPIO34)
-                                               │
-                                            ┌─────┐
-                                            │ 10k │ R2 (Bottom)
-                                            └─────┘
-                                               │
-                                               ▼
-      TWS Battery/Module GND ──────────────────────────────────► MCU GND
++-------------------------------------------------------------------------+
+|                               TWS EARBUD                                |
+|                                                                         |
+|  [ Bluetooth SoC ] ---> [ Internal Amp ] ---> SPK1 (Positive Output)    |
+|                                         ---> SPK2 (BTL Inverted Output)|
+|  [ Battery / GND ] -------------------------> GND  (Earbud Ground)      |
++-------------------------------------------------------------------------+
+                                 |         |        |
+                  SPK1 (Audio)   |         |        |  GND (Ground)
+                  +--------------+         |        +--------------+
+                  |                        |                       |
+                  v                        v (DO NOT CONNECT)      v
+        +-------------------+           [FLOAT]           +----------------+
+        | Microcontroller   |                             | MCU Ground     |
+        | ADC Pin:          |                             | (ESP32 / Uno)  |
+        | - ESP32: Pin 34   |                             +-------+--------+
+        | - Uno:   Pin A0   |                                     |
+        +---------+---------+                                     |
+                  |                                               |
+                  +-----------[ 10kΩ Resistor ]-------------------+
 ```
 
 ---
 
-## 2. Tested Wiring Configuration
+## 2. Pin Connections
 
-| TWS Terminal | Resistor Network | MCU Connection | Function |
+### Arduino Uno (8-Bit Non-Bluetooth Receiver)
+
+| Earbud Terminal | Arduino Uno Pin | Purpose | Notes |
 | :--- | :--- | :--- | :--- |
-| **SPK1 (+)** | To top of 10k $\Omega$ ($R_1$) | — | Audio signal out from earbud amplifier |
-| **Divider Node** | Between $R_1$ (10k) and $R_2$ (10k) | **GPIO34 (ADC1_CH6)** | Attenuated analog audio signal input |
-| **Divider Bottom** | Bottom of 10k $\Omega$ ($R_2$) | **GND** | Ground reference for divider |
-| **TWS GND / B-** | Direct wire | **MCU GND** | Common ground reference |
-| **SPK2 (-)** | **LEAVE FLOATING / DISCONNECTED** | — | **DO NOT connect to MCU Ground!** |
+| **SPK1** | **Pin A0** | Analog Signal Input | Connected to ATmega328P 10-bit ADC channel 0. |
+| **GND** | **GND** | Common Signal Ground | References earbud audio output to Arduino ground. |
+| **SPK2** | **NC (No Connect)** | **MUST BE FLOATING** | **Never connect to GND (BTL output driver).** |
+| — | **A0 to GND** | 10kΩ Pulldown Resistor | Prevents floating ADC readings during audio silence. |
+
+### ESP32 Dev Module (32-Bit Reference Platform)
+
+| Earbud Terminal | ESP32 Pin | Purpose | Notes |
+| :--- | :--- | :--- | :--- |
+| **SPK1** | **GPIO 34 (ADC1_CH6)** | Analog Signal Input | Input-only pin with 12-bit SAR ADC. |
+| **GND** | **GND** | Common Ground | References earbud audio to ESP32 ground. |
+| **SPK2** | **NC (No Connect)** | **MUST BE FLOATING** | **Never connect to GND.** |
+| — | **GPIO 34 to GND** | 10kΩ Pulldown Resistor | Prevents floating ADC pin when audio amplifier turns off. |
 
 ---
 
-## 3. Critical Engineering Warning: BTL (Bridge-Tied Load) Output
+## 3. Critical Safety Warning: Bridge-Tied Load (BTL) Outputs
 
-> [!WARNING]
-> **Do NOT connect `SPK2 (-)` to MCU Ground!**
+> [!CAUTION]
+> **DO NOT CONNECT SPK2 TO GROUND!**
 > 
-> Almost all modern TWS earbud chipsets (Jerry/JL AC69xx, Bluetrum, Realtek, Qualcomm, BES) utilize a **Bridge-Tied Load (BTL)** output stage for their internal speaker amplifier.
-> 
-> - In a BTL topology, both `SPK1` and `SPK2` are active driven outputs swinging around an internal virtual ground (typically $V_{DD}/2 \approx 1.5\text{V} - 1.8\text{V}$).
-> - Connecting `SPK2` directly to MCU Ground creates a dead short across the negative amplifier half-bridge to GND, causing excessive current draw, severe distortion, or permanent destruction of the earbud SoC.
-> - **Correct Approach**: Connect only `SPK1` through the voltage divider, take single-ended readings relative to true battery/module `GND`, and subtract DC offset in software or AC coupling.
+> Earbud audio amplifiers use a **Bridge-Tied Load (BTL)** topology to double the voltage swing from single-cell lithium batteries (3.7V). In a BTL circuit:
+> - **SPK1** is driven by a non-inverting power amplifier.
+> - **SPK2** is driven by an inverting power amplifier with opposite phase.
+> - **Neither speaker wire is connected to battery ground.**
+>
+> If you connect SPK2 to MCU GND, you will create a dead short between the active low-side amplifier output and system ground. This causes excessive current draw, signal clipping, and potential damage to the earbud amplifier.
+>
+> **Correct connection:**
+> 1. Solder a lead to **SPK1** (or the positive speaker pad).
+> 2. Solder a lead to the earbud's **Battery GND / Charging Ground pad**.
+> 3. Leave **SPK2 completely disconnected / floating**.
 
 ---
 
-## 4. Voltage Levels and ADC Protection
+## 4. Passive Component Selection
 
-- **Raw Speaker Output**:
-  - Peak-to-peak voltage $V_{pp} \approx 0.8\text{V} - 1.6\text{V}$ riding on $\approx 1.65\text{V}$ DC bias.
-- **After 1:2 Divider ($10\text{k}\Omega / 10\text{k}\Omega$)**:
-  - Peak-to-peak voltage $V_{pp} \approx 0.4\text{V} - 0.8\text{V}$ riding on $\approx 0.82\text{V}$ DC bias.
-  - Signal safely stays within the $0\text{V} - 1.8\text{V}$ linear window of standard 3.3V microcontroller ADCs (e.g. ESP32 with 11dB attenuation).
-- **Software DC Tracking**:
-  - The firmware employs a 1st-order IIR high-pass filter ($y[n] = 0.995 y[n-1] + 0.005 x[n]$) to dynamically estimate and subtract DC bias, eliminating the need for bulky DC-blocking capacitors on a prototype breadboard.
-
----
-
-## 5. Teardown & Tap Points on Common TWS Earbuds
-
-1. **Opening the Casing**: Use a fine hobby knife or tweezers to pop open the ultrasonic weld seam near the ear-tip stem.
-2. **Identifying Speaker Pads**: Look for two copper pads labeled `SPK+` / `SPK-`, `L+` / `L-`, or two thin enamel wires leading to the dynamic driver capsule.
-3. **Identifying Ground**: Probe the battery negative tab (`B-` or `BAT-`) or the outer ground ring of the charging pads.
-4. **Soldering Leads**: Solder thin 30 AWG kynar/magnet wire to `SPK+` and `BAT-`. Strain-relieve with hot glue or UV conformal coating.
+- **Pulldown Resistor (10kΩ, 1/4W)**:
+  - When the Bluetooth A2DP audio stream is idle, earbud DACs enter power-saving high-impedance mode.
+  - The 10kΩ resistor drains residual charge and pulls the ADC pin cleanly to 0V ($V_{pp} \le 2$ counts), preventing floating noise from triggering false Goertzel detections.
