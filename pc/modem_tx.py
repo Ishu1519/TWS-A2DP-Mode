@@ -28,6 +28,20 @@ from audio_modem import (
     crc8
 )
 
+# Supported Receiver Timing Profiles
+PROFILES = {
+    "esp32": {
+        "name": "ESP32 Reference Receiver",
+        "symbol_duration": 0.12,  # 120 ms tone
+        "guard_duration": 0.02,   # 20 ms gap
+    },
+    "uno": {
+        "name": "Arduino Uno Non-Bluetooth Receiver",
+        "symbol_duration": 0.18,  # 180 ms tone
+        "guard_duration": 0.14,   # 140 ms gap
+    }
+}
+
 def list_audio_devices():
     """Prints all available output audio devices."""
     if sd is None:
@@ -44,12 +58,27 @@ def transmit_packet(payload: str,
                     device_index: int = None,
                     save_wav: str = None,
                     volume: float = 0.85,
-                    continuous_carrier: bool = True):
+                    continuous_carrier: bool = True,
+                    profile: str = "esp32",
+                    symbol_duration: float = None,
+                    guard_duration: float = None):
     """Encodes and plays a packet over audio output or saves to WAV."""
+    if profile in PROFILES:
+        prof_info = PROFILES[profile]
+        tone_s = symbol_duration if symbol_duration is not None else prof_info["symbol_duration"]
+        gap_s = guard_duration if guard_duration is not None else prof_info["guard_duration"]
+        prof_name = prof_info["name"]
+    else:
+        tone_s = symbol_duration if symbol_duration is not None else SYMBOL_DURATION_S
+        gap_s = guard_duration if guard_duration is not None else GUARD_DURATION_S
+        prof_name = f"Custom ({profile})"
+
     data = payload.encode('utf-8')
     symbols = encode_packet(data)
     checksum = crc8(data)
     
+    print(f"[*] Profile: {profile.upper()} ({prof_name})")
+    print(f"[*] Timing: Tone={tone_s*1000:.0f}ms | Gap={gap_s*1000:.0f}ms | Total Symbol Period={(tone_s+gap_s)*1000:.0f}ms")
     print(f"[*] Payload: \"{payload}\" ({len(data)} bytes, CRC-8: 0x{checksum:02X})")
     print(f"[*] Total symbols: {len(symbols)} trits")
     
@@ -57,8 +86,8 @@ def transmit_packet(payload: str,
     audio = synthesize_audio(
         symbols,
         sample_rate=SAMPLE_RATE,
-        symbol_duration=SYMBOL_DURATION_S,
-        guard_duration=GUARD_DURATION_S,
+        symbol_duration=tone_s,
+        guard_duration=gap_s,
         amplitude=volume,
         carrier_lead_s=lead_s,
         carrier_trail_s=0.25
@@ -90,6 +119,8 @@ def main():
     parser.add_argument("-l", "--list-devices", action="store_true", help="List available audio output devices")
     parser.add_argument("-v", "--volume", type=float, default=0.85, help="Audio amplitude (0.1 to 1.0, default: 0.85)")
     parser.add_argument("-o", "--output-wav", type=str, default=None, help="Save audio to .wav file instead of direct playback")
+    parser.add_argument("-p", "--profile", choices=["esp32", "uno"], default="esp32",
+                        help="Target receiver timing profile: 'esp32' (120ms tone / 20ms gap, default) or 'uno' (180ms tone / 140ms gap)")
     
     args = parser.parse_args()
 
@@ -101,7 +132,8 @@ def main():
         payload=args.command,
         device_index=args.device,
         save_wav=args.output_wav,
-        volume=args.volume
+        volume=args.volume,
+        profile=args.profile
     )
 
 if __name__ == "__main__":

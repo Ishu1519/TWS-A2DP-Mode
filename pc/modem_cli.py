@@ -28,7 +28,7 @@ Or type any arbitrary ASCII string to transmit!
 ------------------------------------------------------------------------
 """
 
-def interactive_loop(device_index: int = None, volume: float = 0.85):
+def interactive_loop(device_index: int = None, volume: float = 0.85, profile: str = "esp32"):
     print(BANNER)
     while True:
         try:
@@ -53,7 +53,7 @@ def interactive_loop(device_index: int = None, volume: float = 0.85):
             }
             cmd_to_send = shortcuts.get(line, line)
             
-            transmit_packet(payload=cmd_to_send, device_index=device_index, volume=volume)
+            transmit_packet(payload=cmd_to_send, device_index=device_index, volume=volume, profile=profile)
             print()
         except KeyboardInterrupt:
             print("\nInterrupted.")
@@ -65,9 +65,11 @@ def main():
     parser = argparse.ArgumentParser(description="TWS-A2DP-Modem Interactive Console")
     parser.add_argument("-d", "--device", type=int, default=None, help="Audio output device index")
     parser.add_argument("-v", "--volume", type=float, default=0.85, help="Playback volume (0.1 to 1.0)")
+    parser.add_argument("-p", "--profile", choices=["esp32", "uno"], default="esp32",
+                        help="Target receiver timing profile: 'esp32' (default) or 'uno'")
     args = parser.parse_args()
 
-    interactive_loop(device_index=args.device, volume=args.volume)
+    interactive_loop(device_index=args.device, volume=args.volume, profile=args.profile)
 
 if __name__ == "__main__":
     main()

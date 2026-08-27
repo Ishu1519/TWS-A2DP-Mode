@@ -85,7 +85,8 @@ To overcome severe non-linear distortion, codec compression artifacts, and acous
 | **2** | **1700 Hz** | Non-harmonic ($2.43 	imes f_0$); Preamble Sync, Carrier, End Marker. |
 
 ### Modulation & Timing Parameters
-- **Trit Encoding**: Base-3 ternary representation (each 8-bit byte is split into two 4-bit nibbles; each nibble is encoded into 3 trits $ightarrow$ **6 trits per byte**).
+- **Trit Encoding**: Base-3 ternary representation (each 8-bit byte is split into two 4-bit nibbles; each nibble is encoded into 3 trits $
+ightarrow$ **6 trits per byte**).
 - **Tone Duration**: $180	ext{ ms}$ (active audio burst with 5 ms Hann windowing).
 - **Guard Gap**: $140	ext{ ms}$ (silence interval preventing inter-symbol interference and codec ring-down).
 - **Symbol Period ($T_{	ext{sym}}$)**: $320	ext{ ms}$ ($pprox 3.125	ext{ baud}$).
@@ -194,38 +195,45 @@ TWS-A2DP-Modem/
 
 ## 9. Quick Start Guide
 
+All commands are designed to be executed directly from the **repository root** without directory switching.
+
 ### Step 1: Install Python Host Dependencies
 ```bash
-cd pc
-pip install -r requirements.txt
+pip install -r pc/requirements.txt
 ```
 
 ### Step 2: Run Verification Suite
 ```bash
-python verify_suite.py
+python pc/verify_suite.py
 ```
 
 ### Step 3: Flash Your Receiver
 
 **For Arduino Uno (Non-Bluetooth Receiver):**
-Open [`receivers/arduino-uno/packet_receiver/packet_receiver.ino`](receivers/arduino-uno/packet_receiver/packet_receiver.ino) in the Arduino IDE or compile via Arduino CLI:
+Open [`receivers/arduino-uno/packet_receiver/packet_receiver.ino`](receivers/arduino-uno/packet_receiver/packet_receiver.ino) in the Arduino IDE or compile and upload via Arduino CLI:
 ```bash
 arduino-cli compile --fqbn arduino:avr:uno receivers/arduino-uno/packet_receiver
 arduino-cli upload -p <COM_PORT> --fqbn arduino:avr:uno receivers/arduino-uno/packet_receiver
 ```
 
 **For ESP32 (Reference Engineering Receiver):**
+Compile and upload via PlatformIO:
 ```bash
-cd ../firmware
-pio run --target upload
+pio run -d firmware
+pio run -d firmware --target upload
 ```
 
 ### Step 4: Transmit Commands Over Bluetooth A2DP
-Pair your TWS earbud to your PC/Phone via Bluetooth, find the audio device index, and send commands:
+Pair your TWS earbud to your PC/Phone via Bluetooth, find the audio device index, and send commands using the matching receiver profile:
 ```bash
-cd ../pc
-python modem_tx.py --list-devices
-python modem_tx.py "HELLO" -d <DEVICE_INDEX>
+# List available audio output devices
+python pc/modem_tx.py --list-devices
+
+# Transmit to ESP32 Reference Receiver (120ms tone / 20ms gap):
+python pc/modem_tx.py "HELLO" -d <DEVICE_INDEX> --profile esp32
+
+# Transmit to Arduino Uno Non-Bluetooth Receiver (180ms tone / 140ms gap):
+python pc/modem_tx.py "HELLO" -d <DEVICE_INDEX> --profile uno
 ```
 
 ---
